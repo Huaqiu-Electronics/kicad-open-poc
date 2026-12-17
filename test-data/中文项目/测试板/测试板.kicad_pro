@@ -1,0 +1,25 @@
+{
+  "board": {
+    "design_settings": {
+      "defaults": {},
+      "rules": {},
+      "top_level_sheets": [
+        {
+          "filename": "测试板.kicad_sch",
+          "name": "测试板",
+          "uuid": "33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    }
+  },
+  "meta": {
+    "filename": "测试板.kicad_pro",
+    "version": 3
+  },
+  "sheets": [
+    [
+      "33333333-3333-4333-8333-333333333333",
+      "测试板"
+    ]
+  ]
+}

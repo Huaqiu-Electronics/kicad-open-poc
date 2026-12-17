@@ -1,0 +1,25 @@
+{
+  "board": {
+    "design_settings": {
+      "defaults": {},
+      "rules": {},
+      "top_level_sheets": [
+        {
+          "filename": "Test.kicad_sch",
+          "name": "Test",
+          "uuid": "11111111-1111-4111-8111-111111111111"
+        }
+      ]
+    }
+  },
+  "meta": {
+    "filename": "Test.kicad_pro",
+    "version": 3
+  },
+  "sheets": [
+    [
+      "11111111-1111-4111-8111-111111111111",
+      "Test"
+    ]
+  ]
+}
