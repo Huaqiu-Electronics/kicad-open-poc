@@ -377,11 +377,11 @@ ProjectManagerMatch findProjectManagerForProject(const std::wstring& canonicalPr
     return match;
 }
 
-SchematicWindowMatch findSchematicWindow(DWORD pid, HWND projectManager,
-                                         const std::wstring& projectStem,
-                                         const std::wstring& editorLabel)
+EditorWindowMatch findEditorWindow(DWORD pid, HWND projectManager,
+                                   const std::wstring& projectStem,
+                                   const std::wstring& editorLabel)
 {
-    SchematicWindowMatch match;
+    EditorWindowMatch match;
     if( editorLabel.empty() )
         return match;
 
@@ -400,8 +400,8 @@ SchematicWindowMatch findSchematicWindow(DWORD pid, HWND projectManager,
         if( !prefix.empty() && prefix.front() == L'*' )
             prefix.erase(prefix.begin());
 
-        // The root schematic title starts with the root schematic file stem.
-        // "[Read Only]" and similar decorations follow the stem and still match.
+        // KiCad titles editor windows with the project stem, optionally followed by
+        // decorations such as "[Read Only]".
         if( !startsWith(prefix, projectStem) )
             continue;
 

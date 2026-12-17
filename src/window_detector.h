@@ -43,7 +43,7 @@ struct ProjectManagerMatch
 ProjectManagerMatch findProjectManagerForProject(const std::wstring& canonicalProjectPath,
                                                  DWORD restrictToPid = 0);
 
-struct SchematicWindowMatch
+struct EditorWindowMatch
 {
     bool found = false;
     HWND hwnd = nullptr;
@@ -51,9 +51,10 @@ struct SchematicWindowMatch
 };
 
 // Finds a visible top-level window of `pid`, other than the Project Manager,
-// whose title is "<root sheet name> — <localized Schematic Editor label>".
+// whose title is "<project stem> — <localized editor label>".
 // `editorLabel` is the localized label read from the Project Manager's own
-// Schematic Editor menu item, so no locale strings are hard-coded here.
-SchematicWindowMatch findSchematicWindow(DWORD pid, HWND projectManager,
-                                         const std::wstring& projectStem,
-                                         const std::wstring& editorLabel);
+// editor menu item, so the suffix is editor-specific and no locale strings are
+// hard-coded here.
+EditorWindowMatch findEditorWindow(DWORD pid, HWND projectManager,
+                                   const std::wstring& projectStem,
+                                   const std::wstring& editorLabel);

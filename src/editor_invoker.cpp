@@ -31,7 +31,18 @@ std::wstring getItemText(HMENU menu, int position)
     return buffer;
 }
 
-void searchMenu(HMENU menu, int depth, int& bestPriority, SchematicCommand& best)
+bool labelMatchesEditor(EditorType type, const std::wstring& label)
+{
+    if( type == EditorType::Pcb )
+    {
+        return equalsIgnoreCase(label, L"PCB Editor") || label == L"PCB 编辑器"
+               || label == L"PCB编辑器";
+    }
+    return equalsIgnoreCase(label, L"Schematic Editor") || label == L"原理图编辑器";
+}
+
+void searchMenu(HMENU menu, int depth, EditorType type, int& bestPriority,
+                EditorCommand& best)
 {
     if( menu == nullptr || depth > 2 )
         return;
@@ -43,7 +54,7 @@ void searchMenu(HMENU menu, int depth, int& bestPriority, SchematicCommand& best
         const HMENU submenu = GetSubMenu(menu, position);
         if( submenu != nullptr )
         {
-            searchMenu(submenu, depth + 1, bestPriority, best);
+            searchMenu(submenu, depth + 1, type, bestPriority, best);
             continue;
         }
 
@@ -64,9 +75,9 @@ void searchMenu(HMENU menu, int depth, int& bestPriority, SchematicCommand& best
         }
 
         int priority = 0;
-        if( equalsIgnoreCase(accelerator, L"Ctrl+E") )
+        if( equalsIgnoreCase(accelerator, editorPreferredAccelerator(type)) )
             priority = 1;
-        else if( equalsIgnoreCase(label, L"Schematic Editor") || label == L"原理图编辑器" )
+        else if( labelMatchesEditor(type, label) )
             priority = 2;
         else
             continue;
@@ -96,9 +107,9 @@ void searchMenu(HMENU menu, int depth, int& bestPriority, SchematicCommand& best
 }
 } // namespace
 
-SchematicCommand findSchematicEditorCommand(HWND projectManager)
+EditorCommand findEditorCommand(HWND projectManager, EditorType type)
 {
-    SchematicCommand command;
+    EditorCommand command;
     const HMENU menu = GetMenu(projectManager);
     if( menu == nullptr )
     {
@@ -107,17 +118,20 @@ SchematicCommand findSchematicEditorCommand(HWND projectManager)
     }
 
     int bestPriority = 3;
-    searchMenu(menu, 0, bestPriority, command);
+    searchMenu(menu, 0, type, bestPriority, command);
 
     if( !command.found )
     {
-        command.error = L"could not find the Schematic Editor menu item (Ctrl+E) in the Project Manager menu bar";
+        command.error = L"could not find the " + std::wstring(editorDisplayName(type))
+                        + L" menu item (" + editorPreferredAccelerator(type)
+                        + L") in the Project Manager menu bar";
         return command;
     }
 
     if( !command.enabled )
     {
-        command.error = L"Schematic Editor menu item is disabled in the Project Manager (menu text: '"
+        command.error = std::wstring(editorDisplayName(type))
+                        + L" menu item is disabled in the Project Manager (menu text: '"
                         + command.menuText + L"')";
         return command;
     }

@@ -1,4 +1,5 @@
 #include "console.h"
+#include "editor.h"
 #include "editor_invoker.h"
 #include "kicad_launcher.h"
 #include "project_resolver.h"
@@ -14,19 +15,20 @@ namespace
 {
 constexpr DWORD kDefaultTimeoutMs = 30000;
 constexpr DWORD kPollIntervalMs = 100;
-// A transient progress dialog (for example while the Schematic Editor loads
-// its files) must not be mistaken for a failure; only a dialog that stays up
-// is treated as blocking.
+// A transient progress dialog (for example while an editor loads its files)
+// must not be mistaken for a failure; only a dialog that stays up is treated
+// as blocking.
 constexpr ULONGLONG kDialogGraceMs = 1500;
 
 void printUsage()
 {
     writeOutLine(L"Usage: kicad-open-poc.exe [options] <path-to-project.kicad_pro>");
     writeOutLine(L"");
-    writeOutLine(L"Opens a KiCad 10 project in Project Manager and invokes its native");
-    writeOutLine(L"Schematic Editor command, leaving both windows open.");
+    writeOutLine(L"Opens a KiCad 10 project in Project Manager and invokes the requested");
+    writeOutLine(L"native editor command, leaving Project Manager and the editor open.");
     writeOutLine(L"");
     writeOutLine(L"Options:");
+    writeOutLine(L"  --editor <type>      editor to open: schematic (default) or pcb");
     writeOutLine(L"  --kicad <path>       kicad.exe to use (default: KICAD_OPEN_POC_KICAD,");
     writeOutLine(L"                       then %LOCALAPPDATA%\\Programs\\KiCad\\10.0\\bin\\kicad.exe)");
     writeOutLine(L"  --timeout-ms <ms>    wait budget per stage (default: 30000)");
@@ -49,6 +51,7 @@ struct ParsedArgs
 {
     std::wstring projectPath;
     std::wstring kicadPath;
+    EditorType editor = EditorType::Schematic;
     DWORD timeoutMs = kDefaultTimeoutMs;
     bool showHelp = false;
     std::wstring error;
@@ -64,6 +67,25 @@ ParsedArgs parseArgs(int argc, wchar_t** argv)
         if( arg == L"-h" || arg == L"--help" )
         {
             parsed.showHelp = true;
+        }
+        else if( arg == L"--editor" )
+        {
+            if( i + 1 >= argc )
+            {
+                parsed.error = L"--editor requires a value (schematic or pcb)";
+                return parsed;
+            }
+            const std::wstring value = argv[++i];
+            if( equalsIgnoreCase(value, L"schematic") )
+                parsed.editor = EditorType::Schematic;
+            else if( equalsIgnoreCase(value, L"pcb") )
+                parsed.editor = EditorType::Pcb;
+            else
+            {
+                parsed.error = L"invalid editor value '" + value
+                               + L"'; expected 'schematic' or 'pcb'";
+                return parsed;
+            }
         }
         else if( arg == L"--kicad" )
         {
@@ -168,23 +190,25 @@ bool waitForProjectManager(DWORD pid, HANDLE processHandle,
     }
 }
 
-bool waitForSchematicWindow(DWORD pid, HWND projectManager, const std::wstring& projectStem,
-                            const std::wstring& editorLabel, DWORD timeoutMs,
-                            SchematicWindowMatch& match, std::wstring& error)
+bool waitForEditorWindow(EditorType editor, DWORD pid, HWND projectManager,
+                         const std::wstring& projectStem, const std::wstring& editorLabel,
+                         DWORD timeoutMs, EditorWindowMatch& match, std::wstring& error)
 {
     const ULONGLONG deadline = GetTickCount64() + timeoutMs;
+    const std::wstring displayName = editorDisplayName(editor);
     std::wstring pendingDialog;
     ULONGLONG pendingDialogSince = 0;
 
     for( ;; )
     {
-        match = findSchematicWindow(pid, projectManager, projectStem, editorLabel);
+        match = findEditorWindow(pid, projectManager, projectStem, editorLabel);
         if( match.found )
             return true;
 
         if( !IsWindow(projectManager) )
         {
-            error = L"Project Manager window was closed before the Schematic Editor window appeared";
+            error = L"Project Manager window was closed before the " + displayName
+                    + L" window appeared";
             return false;
         }
 
@@ -199,7 +223,8 @@ bool waitForSchematicWindow(DWORD pid, HWND projectManager, const std::wstring& 
             }
             if( now - pendingDialogSince >= kDialogGraceMs )
             {
-                error = L"KiCad opened a dialog while launching the Schematic Editor: " + dialogs;
+                error = L"KiCad opened a dialog while launching the " + displayName + L": "
+                        + dialogs;
                 return false;
             }
         }
@@ -212,9 +237,10 @@ bool waitForSchematicWindow(DWORD pid, HWND projectManager, const std::wstring& 
         if( GetTickCount64() >= deadline )
         {
             error = L"timed out after " + std::to_wstring(timeoutMs)
-                    + L" ms waiting for a window titled '" + projectStem + L" \u2014 "
-                    + editorLabel + L"' in process " + std::to_wstring(pid)
-                    + L". Visible windows: " + visibleWindowSummary(pid);
+                    + L" ms waiting for the " + displayName + L" window titled '"
+                    + projectStem + L" \u2014 " + editorLabel + L"' in process "
+                    + std::to_wstring(pid) + L". Visible windows: "
+                    + visibleWindowSummary(pid);
             return false;
         }
 
@@ -246,23 +272,27 @@ int wmain(int argc, wchar_t** argv)
         return 2;
     }
 
+    const std::wstring operation = editorCliName(args.editor);
+    const std::wstring displayName = editorDisplayName(args.editor);
+
     // --- 1. Project resolution ------------------------------------------------
-    const ResolveResult resolved = resolveProject(args.projectPath);
+    const ResolveResult resolved = resolveProject(args.projectPath, args.editor);
     if( !resolved.ok )
     {
-        writeErrLine(L"[error] project resolution: " + resolved.error);
+        writeErrLine(L"[error] " + operation + L" project resolution: " + resolved.error);
         return 3;
     }
 
     const ResolvedProject& project = resolved.project;
+    writeOutLine(L"[resolve] editor:    " + operation);
     writeOutLine(L"[resolve] project:   " + project.projectPath);
-    writeOutLine(L"[resolve] schematic: " + project.schematicPath);
+    writeOutLine(L"[resolve] " + operation + L": " + project.designPath);
 
     // --- 2. UI Automation client (text observation only) -----------------------
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if( FAILED(com) && com != RPC_E_CHANGED_MODE )
     {
-        writeErrLine(L"[error] COM initialization failed (HRESULT 0x"
+        writeErrLine(L"[error] " + operation + L" COM initialization failed (HRESULT 0x"
                      + std::to_wstring(static_cast<unsigned long>(com)) + L")");
         return 4;
     }
@@ -270,7 +300,7 @@ int wmain(int argc, wchar_t** argv)
     std::wstring uiaError;
     if( !initializeUia(uiaError) )
     {
-        writeErrLine(L"[error] " + uiaError);
+        writeErrLine(L"[error] " + operation + L" UI Automation initialization: " + uiaError);
         CoUninitialize();
         return 4;
     }
@@ -294,7 +324,7 @@ int wmain(int argc, wchar_t** argv)
         LaunchResult launch = launchKiCad(executable, project.projectPath);
         if( !launch.launched )
         {
-            writeErrLine(L"[error] KiCad launch: " + launch.error);
+            writeErrLine(L"[error] " + operation + L" KiCad launch: " + launch.error);
             shutdownUia();
             if( SUCCEEDED(com) )
                 CoUninitialize();
@@ -308,7 +338,7 @@ int wmain(int argc, wchar_t** argv)
         if( !waitForProjectManager(launch.pid, launch.processHandle, project.projectPath,
                                    args.timeoutMs, pm, waitError) )
         {
-            writeErrLine(L"[error] Project Manager: " + waitError);
+            writeErrLine(L"[error] " + operation + L" Project Manager: " + waitError);
             CloseHandle(launchedProcess);
             shutdownUia();
             if( SUCCEEDED(com) )
@@ -323,54 +353,57 @@ int wmain(int argc, wchar_t** argv)
     writeOutLine(L"[identity] status bar: " + pm.statusText);
     writeOutLine(L"[identity] verified project path in Project Manager status bar");
 
-    // --- 4. Locate and invoke the native Schematic Editor command ---------------
-    const SchematicCommand command = findSchematicEditorCommand(pm.hwnd);
+    // --- 4. Locate and invoke the requested native editor command ---------------
+    const EditorCommand command = findEditorCommand(pm.hwnd, args.editor);
     if( !command.found )
     {
-        writeErrLine(L"[error] editor invocation: " + command.error);
+        writeErrLine(L"[error] " + operation + L" editor invocation: " + command.error);
         exitCode = 6;
     }
     else if( !command.enabled )
     {
-        writeErrLine(L"[error] editor invocation: " + command.error);
+        writeErrLine(L"[error] " + operation + L" editor invocation: " + command.error);
         exitCode = 6;
     }
     else
     {
-        const SchematicWindowMatch before = findSchematicWindow(pm.pid, pm.hwnd, project.projectStem,
-                                                                command.label);
+        const EditorWindowMatch before = findEditorWindow(pm.pid, pm.hwnd, project.projectStem,
+                                                          command.label);
 
-        writeOutLine(L"[invoke] UIA exposes no menu/button patterns on the wxWidgets Project Manager;"
-                     L" using native HMENU id " + std::to_wstring(command.commandId)
-                     + L" ('" + command.menuText + L"') via WM_COMMAND");
+        writeOutLine(L"[invoke] " + operation
+                     + L": UIA exposes no menu/button patterns on the wxWidgets Project Manager;"
+                       L" using native HMENU id "
+                     + std::to_wstring(command.commandId) + L" ('" + command.menuText
+                     + L"') via WM_COMMAND");
         if( before.found )
-            writeOutLine(L"[schematic] Schematic Editor already open: hwnd=" + formatHwnd(before.hwnd)
-                         + L" title='" + before.title + L"'; asking Project Manager to raise it");
+            writeOutLine(L"[window] " + operation + L": " + displayName + L" already open: hwnd="
+                         + formatHwnd(before.hwnd) + L" title='" + before.title
+                         + L"'; asking Project Manager to raise it");
 
         std::wstring invokeError;
         if( !postMenuCommand(pm.hwnd, command.commandId, invokeError) )
         {
-            writeErrLine(L"[error] editor invocation: " + invokeError);
+            writeErrLine(L"[error] " + operation + L" editor invocation: " + invokeError);
             exitCode = 6;
         }
         else
         {
-            SchematicWindowMatch schematic;
+            EditorWindowMatch editorWindow;
             std::wstring waitError;
-            if( !waitForSchematicWindow(pm.pid, pm.hwnd, project.projectStem, command.label,
-                                        args.timeoutMs, schematic, waitError) )
+            if( !waitForEditorWindow(args.editor, pm.pid, pm.hwnd, project.projectStem,
+                                     command.label, args.timeoutMs, editorWindow, waitError) )
             {
-                writeErrLine(L"[error] Schematic Editor: " + waitError);
+                writeErrLine(L"[error] " + operation + L" editor window: " + waitError);
                 exitCode = 7;
             }
             else
             {
-                writeOutLine(L"[schematic] Schematic Editor "
+                writeOutLine(L"[window] " + operation + L": " + displayName + L" "
                              + std::wstring(before.found ? L"already present" : L"window appeared")
-                             + L": hwnd=" + formatHwnd(schematic.hwnd) + L" title='"
-                             + schematic.title + L"' pid=" + std::to_wstring(pm.pid));
-                writeOutLine(L"[done] Project Manager remains open and Schematic Editor is ready"
-                             L" for '" + project.projectStem + L"'");
+                             + L": hwnd=" + formatHwnd(editorWindow.hwnd) + L" title='"
+                             + editorWindow.title + L"' pid=" + std::to_wstring(pm.pid));
+                writeOutLine(L"[done] Project Manager remains open and " + displayName
+                             + L" is ready for '" + project.projectStem + L"'");
             }
         }
     }

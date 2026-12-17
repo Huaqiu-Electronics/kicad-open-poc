@@ -63,7 +63,7 @@ std::wstring fileNameOf(const std::wstring& path)
 }
 } // namespace
 
-ResolveResult resolveProject(const std::wstring& inputPath)
+ResolveResult resolveProject(const std::wstring& inputPath, EditorType editor)
 {
     ResolveResult result;
 
@@ -103,17 +103,23 @@ ResolveResult resolveProject(const std::wstring& inputPath)
         return result;
     }
 
-    const std::wstring schematicPath = canonicalize(replaceExtension(full, L".kicad_sch"));
-    if( !fileExists(schematicPath) )
+    const std::wstring designExtension = editorDesignExtension(editor);
+    const std::wstring designPath = canonicalize(replaceExtension(full, designExtension));
+    if( !fileExists(designPath) )
     {
-        result.error = L"root schematic does not exist (expected same-stem file): " + schematicPath;
+        result.error = editor == EditorType::Pcb
+                               ? L"PCB file does not exist (expected same-stem .kicad_pcb): "
+                                         + designPath
+                               : L"root schematic does not exist (expected same-stem .kicad_sch): "
+                                         + designPath;
         return result;
     }
 
     result.project.projectPath = full;
-    result.project.schematicPath = schematicPath;
+    result.project.designPath = designPath;
     result.project.projectStem = fileName.substr(0, fileName.size() - 10); // strip ".kicad_pro"
     result.project.projectDir = full.substr(0, full.find_last_of(L'\\'));
+    result.project.editor = editor;
     result.ok = true;
     return result;
 }

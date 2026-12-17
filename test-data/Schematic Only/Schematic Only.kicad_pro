@@ -1,0 +1,25 @@
+{
+  "board": {
+    "design_settings": {
+      "defaults": {},
+      "rules": {},
+      "top_level_sheets": [
+        {
+          "filename": "Schematic Only.kicad_sch",
+          "name": "Schematic Only",
+          "uuid": "77777777-7777-4777-8777-777777777777"
+        }
+      ]
+    }
+  },
+  "meta": {
+    "filename": "Schematic Only.kicad_pro",
+    "version": 3
+  },
+  "sheets": [
+    [
+      "77777777-7777-4777-8777-777777777777",
+      "Schematic Only"
+    ]
+  ]
+}
